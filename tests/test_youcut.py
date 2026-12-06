@@ -330,3 +330,10 @@ def test_json_решения_из_потока_когда_хук_дописал_
     assert ред.json_из_потока(поток) == {"начало": 2, "конец": 5}
     with pytest.raises(ValueError):
         ред.json_из_потока(json.dumps({"type": "result", "result": "без json"}))
+
+
+def test_id_из_русского_имени(tmp_path):
+    ф = tmp_path / "2026-07-29 Тигры — Миша про ближний круг.mp4"
+    ф.write_bytes(b"x")
+    id_ = кв.id_для(ф)
+    assert id_.startswith("yc-") and id_.endswith("-tigry-misha-pro-blizhniy") and id_.isascii()

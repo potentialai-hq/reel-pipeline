@@ -93,9 +93,16 @@ def все_состояния(п: Пути) -> list[dict]:
 
 # ---------- вход ----------
 
+ТРАНСЛИТ = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                    ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
+                     "u", "f", "h", "ts", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya"]))
+
+
 def id_для(файл: Path) -> str:
     дата = dt.date.fromtimestamp(файл.stat().st_mtime).isoformat()
-    основа = re.sub(r"[^a-z0-9]+", "-", файл.stem.lower()).strip("-")[:24]
+    латиница = "".join(ТРАНСЛИТ.get(б, б) for б in файл.stem.lower())
+    латиница = re.sub(r"^\d{4}-\d{2}-\d{2}\s*", "", латиница)   # дата уже есть в id
+    основа = re.sub(r"[^a-z0-9]+", "-", латиница).strip("-")[:24].strip("-")
     if not основа:
         основа = hashlib.sha1(файл.name.encode()).hexdigest()[:8]
     return f"yc-{дата}-{основа}"
