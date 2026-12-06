@@ -28,6 +28,7 @@ from .правки import собрать_правки, применить_к_ф�
 КОРЕНЬ_ДВИЖКА = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(КОРЕНЬ_ДВИЖКА))
 from стиль import загрузить_стиль  # noqa: E402
+from выдать import ПАМЯТКА  # noqa: E402
 
 СЪЁМКА = "1 Съёмка (сюда класть новое)"
 ГОТОВО = "2 Готово к публикации"
@@ -300,6 +301,9 @@ def выдать(п: Пути, с: dict, видео: Path, подпись: str) 
     if прежняя and прежняя != с["папка"] and (готово / прежняя).is_dir() and not цель.exists():
         (готово / прежняя).rename(цель)
     цель.mkdir(parents=True, exist_ok=True)
+    памятка = п.завод / "КАК ЭТО УСТРОЕНО.txt"
+    if not памятка.is_file() or памятка.read_text(encoding="utf-8") != ПАМЯТКА:
+        памятка.write_text(ПАМЯТКА, encoding="utf-8")
     (цель / ПОДПИСЬ).write_text(подпись, encoding="utf-8")
     врем = цель / f".{ВИДЕО}.tmp"
     subprocess.run(["cp", "-c", str(видео), str(врем)], check=True)
