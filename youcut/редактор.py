@@ -95,16 +95,43 @@ def _json_из_текста(текст: str) -> dict:
 
 
 def спросить_модель(текст_промпта: str, таймаут: int = 420) -> dict:
-    """Запуск ``claude -p`` (подписка, без ключей). Ошибки поднимаются наверх."""
-    команда = [os.environ.get("YOUCUT_CLAUDE", "claude"), "-p", "--output-format", "json",
+    """Запуск ``claude -p`` (подписка, без ключей). Ошибки поднимаются наверх.
+
+    Хуки пользователя могут дописать в сессию лишние ходы (рекап, проверки), и тогда
+    итоговый ``result`` уже не JSON. Поэтому читается поток сообщений и берётся первый
+    ответ модели, в котором есть JSON решения.
+    """
+    команда = [os.environ.get("YOUCUT_CLAUDE", "claude"), "-p", "--output-format", "stream-json", "--verbose",
                "--model", os.environ.get("YOUCUT_MODEL", "sonnet")]
     окружение = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY",)}
     r = subprocess.run(команда, input=текст_промпта, capture_output=True, text=True,
                        timeout=таймаут, env=окружение)
     if r.returncode != 0:
         raise RuntimeError(f"claude -p вышел с кодом {r.returncode}: {r.stderr.strip()[:300]}")
-    обёртка = json.loads(r.stdout)
-    return _json_из_текста(обёртка.get("result", ""))
+    return json_из_потока(r.stdout)
+
+
+def json_из_потока(поток: str) -> dict:
+    тексты = []
+    for строка in поток.splitlines():
+        try:
+            событие = json.loads(строка)
+        except json.JSONDecodeError:
+            continue
+        if событие.get("type") == "assistant":
+            for часть in (событие.get("message") or {}).get("content", []):
+                if часть.get("type") == "text":
+                    тексты.append(часть.get("text", ""))
+        elif событие.get("type") == "result":
+            тексты.append(str(событие.get("result", "")))
+    for текст in тексты:
+        try:
+            ответ = _json_из_текста(текст)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if "начало" in ответ or "конец" in ответ:
+            return ответ
+    raise ValueError("в ответах модели нет JSON решения")
 
 
 def _очистить_строку(s: str, предел: int) -> str:

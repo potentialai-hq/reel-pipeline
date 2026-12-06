@@ -52,10 +52,10 @@ class Пути:
     def из_окружения(cls) -> "Пути":
         e = os.environ.get
         return cls(
-            завод=Path(e("YOUCUT_ЗАВОД", Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/05 Контент-завод")),
-            корень=Path(e("YOUCUT_КОРЕНЬ", Path.home() / "Develop/potential-ai/reel-pipeline")),
-            карточки=Path(e("YOUCUT_КАРТОЧКИ", ФАБРИКА / "Конвейер")),
-            стиль=Path(e("YOUCUT_СТИЛЬ", КОРЕНЬ_ДВИЖКА / "Фирменный стиль личный.md")),
+            завод=Path(e("YOUCUT_FACTORY", Path.home() / "Library/Mobile Documents/com~apple~CloudDocs/05 Контент-завод")),
+            корень=Path(e("YOUCUT_ROOT", Path.home() / "Develop/potential-ai/reel-pipeline")),
+            карточки=Path(e("YOUCUT_CARDS", ФАБРИКА / "Конвейер")),
+            стиль=Path(e("YOUCUT_STYLE", КОРЕНЬ_ДВИЖКА / "Фирменный стиль личный.md")),
         )
 
 
@@ -135,11 +135,21 @@ def расшифровать(wav: Path, выход: Path) -> dict:
         return json.loads(выход.read_text(encoding="utf-8"))
     шлюз = os.environ.get("YOUCUT_TRANSCRIBE",
                           str(Path.home() / "Develop/myos-services/transcribe/.venv/bin/myos-transcribe"))
-    r = subprocess.run([шлюз, str(wav), "--profile", "local_private", "--language", "ru", "--format", "json",
+    r = subprocess.run([шлюз, "transcribe", str(wav), "--profile", "local_private", "--language", "ru", "--format", "json",
                         "--require-words", "--no-cloud"], capture_output=True, text=True, timeout=3600)
-    if r.returncode != 0:
+    if r.returncode == 0:
+        данные = json.loads(r.stdout[r.stdout.find("{"):])
+    elif "words_required" in r.stderr:
+        # локальный провайдер шлюза пока без слов: тот же faster-whisper из его окружения, со словами
+        питон = Path(шлюз).with_name("python")
+        r2 = subprocess.run([str(питон), str(Path(__file__).with_name("слова_локально.py")), str(wav), str(выход),
+                             os.environ.get("YOUCUT_WHISPER_MODEL", "medium")],
+                            capture_output=True, text=True, timeout=3600)
+        if r2.returncode != 0:
+            raise RuntimeError(f"faster-whisper: {r2.stderr.strip()[-400:]}")
+        return json.loads(выход.read_text(encoding="utf-8"))
+    else:
         raise RuntimeError(f"myos-transcribe: {r.stderr.strip()[-400:]}")
-    данные = json.loads(r.stdout[r.stdout.find("{"):])
     выход.write_text(json.dumps(данные, ensure_ascii=False), encoding="utf-8")
     return данные
 
@@ -161,7 +171,8 @@ def спланировать(слова: list[dict], правки_текст: st
     заметки = применить_к_фразам(п, фразы) if п.дубли else []
     пожелания = "\n".join(п.непонятые + ([с["пожелания"]] if с.get("пожелания") else []))
     ключ_редактора = hashlib.sha1(пожелания.encode()).hexdigest()[:8]
-    if с.get("решение") and с.get("ключ_редактора") == ключ_редактора:
+    if (с.get("решение") and с.get("ключ_редактора") == ключ_редактора
+            and not str(с["решение"].get("редактор", "")).startswith("запасной")):
         решение = ред.Решение(**{**с["решение"], "обложка": tuple(с["решение"]["обложка"])})
     else:
         решение = ред.решить(фразы, пожелания, модель=модель)
@@ -241,6 +252,7 @@ def движок(скрипт: str, *аргументы: str, корень: Path
 
 def куски_по_звуку(п: Пути, id_: str, строки: list[str]) -> list[list[float]]:
     сценарий = п.корень / "Рилсы" / f"{id_}.сценарий.txt"
+    сценарий.parent.mkdir(parents=True, exist_ok=True)
     сценарий.write_text(f"# youcut: оставленные фразы {id_}\n" + "\n".join(строки) + "\n", encoding="utf-8")
     t = п.корень / "transcripts"
     r = движок("куски_из_текста.py", str(сценарий), str(t / f"{id_}.черновик.json"), str(t / f"{id_}.wav"),
@@ -343,6 +355,7 @@ def собрать(п: Пути, id_: str, модель=ред.спросить_
                 правки_строки.append(f"- вычеркнуто во фразе {н}: слова {', '.join(map(str, абс))}")
     правки_текст = "## Правки\n" + "\n".join(правки_строки) + "\n"
     фразы, решение, заметки = спланировать(слова, правки_текст, с, модель=модель)
+    записать_состояние(п, id_, с)   # решение редактора не теряется, если сборка упадёт
     п_правки = собрать_правки(правки_текст)
     переопределения, заметки_стиля = стиль_ролика(загрузить_стиль(п.стиль), п_правки)
     заметки += заметки_стиля

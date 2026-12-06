@@ -121,6 +121,6 @@ def наблюдать(интервал: float = 20.0) -> None:
                 кв.журнал(строка)
         except Exception as ошибка:  # noqa: BLE001
             кв.журнал(f"проход упал: {ошибка}")
-        if os.environ.get("YOUCUT_ОДИН_ПРОХОД"):
+        if os.environ.get("YOUCUT_ONCE"):
             return
         time.sleep(интервал)

@@ -318,3 +318,15 @@ def test_правка_в_карточке_меняет_хэш(завод):
     путь.write_text(путь.read_text(encoding="utf-8").replace("## Правки\n", "## Правки\n- субтитры плашкой и ниже\n"),
                     encoding="utf-8")
     assert кв.хэш_правок(путь.read_text(encoding="utf-8")) != до
+
+
+def test_json_решения_из_потока_когда_хук_дописал_ход():
+    поток = "\n".join([
+        json.dumps({"type": "system"}),
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": 'Вот: {"начало": 2, "конец": 5}'}]}}),
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "↺ recap: цель чата ..."}]}}),
+        json.dumps({"type": "result", "result": "↺ recap: цель чата ..."}),
+    ])
+    assert ред.json_из_потока(поток) == {"начало": 2, "конец": 5}
+    with pytest.raises(ValueError):
+        ред.json_из_потока(json.dumps({"type": "result", "result": "без json"}))
