@@ -99,7 +99,8 @@ def все_состояния(п: Пути) -> list[dict]:
 
 
 def id_для(файл: Path) -> str:
-    дата = dt.date.fromtimestamp(файл.stat().st_mtime).isoformat()
+    в_имени = re.match(r"^(\d{4}-\d{2}-\d{2})", файл.stem)   # дата съёмки в имени точнее времени файла
+    дата = в_имени.group(1) if в_имени else dt.date.fromtimestamp(файл.stat().st_mtime).isoformat()
     латиница = "".join(ТРАНСЛИТ.get(б, б) for б in файл.stem.lower())
     латиница = re.sub(r"^\d{4}-\d{2}-\d{2}\s*", "", латиница)   # дата уже есть в id
     основа = re.sub(r"[^a-z0-9]+", "-", латиница).strip("-")[:24].strip("-")

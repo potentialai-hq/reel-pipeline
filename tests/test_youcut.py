@@ -336,4 +336,4 @@ def test_id_из_русского_имени(tmp_path):
     ф = tmp_path / "2026-07-29 Тигры — Миша про ближний круг.mp4"
     ф.write_bytes(b"x")
     id_ = кв.id_для(ф)
-    assert id_.startswith("yc-") and id_.endswith("-tigry-misha-pro-blizhniy") and id_.isascii()
+    assert id_ == "yc-2026-07-29-tigry-misha-pro-blizhniy"
