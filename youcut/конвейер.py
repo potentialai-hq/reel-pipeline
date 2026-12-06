@@ -120,9 +120,10 @@ def принять(п: Пути, файл: Path) -> str:
     raw.parent.mkdir(parents=True, exist_ok=True)
     if not raw.exists():
         subprocess.run(["cp", "-c", str(файл), str(raw)], check=True)
+    откуда = СЪЁМКА if файл.parent == п.завод / СЪЁМКА else str(файл.parent).replace(str(Path.home()), "~")
     с.update({"id": id_, "исходник_в_заводе": str(файл), "исходник": raw.name, "статус": "монтаж",
               "принят": с.get("принят") or сейчас(), "размер": файл.stat().st_size,
-              "история": с.get("история") or [f"{сейчас()} принят из «{СЪЁМКА}»: {файл.name}"],
+              "история": с.get("история") or [f"{сейчас()} принят из «{откуда}»: {файл.name}"],
               "попыток": с.get("попыток", 0)})
     записать_состояние(п, id_, с)
     return id_
