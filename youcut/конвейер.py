@@ -22,6 +22,7 @@ import yaml
 
 from . import карточка as кт
 from . import редактор as ред
+from .движок_resolve import выбрать_движок
 from .план import Фраза, автоплан, длина, слова_из_шлюза, строки_сценария, уложить_в_потолок
 from .правки import собрать_правки, применить_к_фразам, стиль_ролика, строки_правок, вычеркнутое
 
@@ -335,6 +336,20 @@ def уникальная_папка(п: Пути, дата: str, названи�
     return папка
 
 
+def собрать_в_resolve(п: Пути, id_: str, с: dict, куски: list[list[float]], слова: list[dict]) -> Path:
+    """Второй движок: тело ролика собирает DaVinci Resolve (YOUCUT_ENGINE=resolve)."""
+    from . import движок_resolve as dr
+    исходник = п.корень / "raw" / с["исходник"]
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=r_frame_rate", "-of", "csv=p=0", str(исходник)], capture_output=True, text=True, check=True)
+    числитель, _, знаменатель = r.stdout.strip().partition("/")
+    fps = float(числитель) / float(знаменатель or 1)
+    srt = п.корень / "cut" / f"{id_}.resolve.srt"
+    srt.parent.mkdir(parents=True, exist_ok=True)
+    srt.write_text(dr.srt_из_слов(слова, куски), encoding="utf-8")
+    return dr.собрать(исходник, куски, fps, п.корень / "cut" / id_, srt=srt, имя=id_)
+
+
 def собрать(п: Пути, id_: str, модель=ред.спросить_модель, сборщик=None) -> dict:
     """Полный проход ролика (первый или после правок). Возвращает состояние."""
     с = прочитать_состояние(п, id_)
@@ -382,7 +397,9 @@ def собрать(п: Пути, id_: str, модель=ред.спросить_
     ассеты = п.корень / "assets"      # gen_cover.py ищет шрифты от рабочей папки
     if not ассеты.exists():
         ассеты.symlink_to(КОРЕНЬ_ДВИЖКА / "assets")
-    if сборщик is None:
+    if сборщик is None and выбрать_движок() == "resolve":
+        тело = собрать_в_resolve(п, id_, с, куски, слова)
+    elif сборщик is None:
         r = движок("собрать_рилс.py", str(описание), "--стиль", str(стиль), "--корень", str(п.корень),
                    корень=п.корень)
         if r.returncode != 0:

@@ -143,6 +143,11 @@ python3 -m youcut go <id>                # публикация через igmcp
 
 ---
 
+
+### Resolve-движок youcut (опционально)
+
+`YOUCUT_ENGINE=resolve` (по умолчанию `ffmpeg`, поведение прежнее) отдаёт сборку тела ролика DaVinci Resolve Studio: `youcut/движок_resolve.py` создаёт проект, таймлайн 1080x1920 из кусков, подтягивает SRT и рендерит через AddRenderJob/StartRendering. Транскрипция, редактор, карточки и выдача остаются в Python. Нужно: Resolve Studio запущен (в free внешний скриптинг закрыт), Preferences > System > General > External scripting using = Local, на macOS `PYTHON3HOME` и `PYTHONPATH` на `Developer/Scripting/Modules`. Без Resolve выдаётся ошибка «Resolve Studio не запущен». Семантика endFrame не проверена на живом Resolve: переключатель `YOUCUT_RESOLVE_END_INCLUSIVE` (1 или 0). Резьба «15 роликов параллельно» невозможна, одна лицензия монтирует по одному ролику (ишьюс #20). Тесты на заглушке: `tests/test_youcut_resolve.py`.
+
 ## 4. Сценарий B — склейка / коллаб (`merge_*.py`)
 
 Пример склейки см. в README. Скопируй движок-подход из sub_plashka.py + concat (PIPELINE §4) (клип коллаба + новый кусок + субтитр на реплику).
