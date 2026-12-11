@@ -30,6 +30,7 @@ class Правки:
     вернуть: set[int] = field(default_factory=set)
     убрать_слова: dict[int, set[int]] = field(default_factory=dict)  # фраза -> индексы живых слов
     убрать_слова_абс: dict[int, set[int]] = field(default_factory=dict)  # фраза -> индексы слов фразы
+    вернуть_слова: set[int] = field(default_factory=set)  # фразы, где автоматика не снимает «так», «вот»
     дубли: list[tuple[int | None, int]] = field(default_factory=list)  # (группа или None = все, номер)
     убрать_про: list[str] = field(default_factory=list)
     начало: int | None = None
@@ -45,7 +46,7 @@ class Правки:
 
     @property
     def меняют_план(self) -> bool:
-        return bool(self.убрать or self.вернуть or self.убрать_слова or self.убрать_слова_абс or self.дубли or self.убрать_про
+        return bool(self.убрать or self.вернуть or self.убрать_слова or self.убрать_слова_абс or self.вернуть_слова or self.дубли or self.убрать_про
                     or self.начало or self.конец or self.непонятые)
 
 
@@ -85,6 +86,9 @@ def разобрать_строку(строка: str, п: Правки) -> None
         return
     if m := re.match(r"^вычеркнуто во фразе (\d+): слова ([\d, ]+)", с):
         п.убрать_слова_абс.setdefault(int(m.group(1)), set()).update(_номера(m.group(2)))
+        return
+    if m := re.match(r"^верни слова во фраз\w* ([\d, ]+)", с):
+        п.вернуть_слова.update(_номера(m.group(1)))
         return
     if re.search(r"склейк\w*\s+(принял|принят|остав)", с):
         п.склейки_приняты += [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", с)]
@@ -215,6 +219,12 @@ def применить_к_фразам(п: Правки, фразы: list[Фра
     for н in sorted(п.убрать):
         if н in по_номеру:
             по_номеру[н].оставить, по_номеру[н].почему = False, "убрано правкой"
+    for н in п.вернуть_слова:   # раньше вычёркиваний: снятое человеком остаётся снятым
+        if ф := по_номеру.get(н):
+            ф.вырезано_слов = [i for i in ф.вырезано_слов if i not in ф.вырезано_авто]
+            ф.вырезано_авто = []
+            if ф.почему == "только паразиты":
+                ф.оставить, ф.почему = True, ""
     for н, индексы in п.убрать_слова.items():
         ф = по_номеру.get(н)
         if not ф:
@@ -227,6 +237,7 @@ def применить_к_фразам(п: Правки, фразы: list[Фра
         ф = по_номеру.get(н)
         if ф:
             ф.вырезано_слов = sorted(set(ф.вырезано_слов) | {i for i in индексы if i < len(ф.слова)})
+            ф.вырезано_авто = [i for i in ф.вырезано_авто if i not in индексы]   # решил человек: режем и звук
             if len(ф.вырезано_слов) >= len(ф.слова):
                 ф.оставить, ф.почему = False, "вычеркнуто правкой"
     for тема in п.убрать_про:
