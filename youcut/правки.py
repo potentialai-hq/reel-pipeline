@@ -37,6 +37,7 @@ class Правки:
     субтитры: dict = field(default_factory=dict)
     сдвиг_позиции: float = 0.0
     музыка: float | None = None
+    склейки_приняты: list[float] = field(default_factory=list)
     обложка: tuple[str, str] | None = None
     название: str | None = None
     подпись: str | None = None
@@ -84,6 +85,9 @@ def разобрать_строку(строка: str, п: Правки) -> None
         return
     if m := re.match(r"^вычеркнуто во фразе (\d+): слова ([\d, ]+)", с):
         п.убрать_слова_абс.setdefault(int(m.group(1)), set()).update(_номера(m.group(2)))
+        return
+    if re.search(r"склейк\w*\s+(принял|принят|остав)", с):
+        п.склейки_приняты += [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", с)]
         return
     if m := re.search(r"дубль\s*(\d+)\s*[:=]\s*(\d+)", с):
         п.дубли.append((int(m.group(1)), int(m.group(2))))

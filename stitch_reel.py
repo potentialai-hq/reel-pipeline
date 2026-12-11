@@ -100,12 +100,17 @@ def фильтр_тела(duration, idx, стиль, смещение_x=None):
 
 def build_piece(src, piece, idx, tmp, стиль):
     start, end = piece["start"], piece["end"]
+    # границы на сетке кадров исходника: звук и картинка не расходятся на стыке,
+    # а смежные куски остаются смежными (округлять длину нельзя: терялись миллисекунды речи)
+    fps = кадров_в_секунду(стиль)
+    start = round(start * fps) / fps
+    end = max(round(end * fps), round(start * fps) + 1) / fps
     duration = end - start
     words = [{"text": w["text"], "start": w["start"] - start, "end": w["end"] - start}
              for w in piece["words"]]
     subs = build_subs_track(words, duration, idx, tmp, стиль)
 
-    out = tmp / f"piece_{idx}.mp4"
+    out = tmp / f"piece_{idx}.mov"   # звук без сжатия: AAC по кускам даёт щель на стыке
     fo = max(duration - 0.012, 0.0)   # микро-фейд на краях — убирает щелчки на стыках склеек
     # лёгкое движение кадра (±4%): чётные куски — наезд, нечётные — отъезд.
     # zoompan по номеру кадра + суперсэмплинг 2× (иначе дрожит на сабпикселях).
@@ -130,7 +135,7 @@ def build_piece(src, piece, idx, tmp, стиль):
          "-map", "[v]", "-map", "[a]",
          "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(out)])
+         "-c:a", "pcm_s16le", "-ar", "48000", "-t", f"{duration:.6f}", str(out)])
     return out
 
 
@@ -149,18 +154,14 @@ def _собрать(plan, стиль, tmp):
 
     out = Path(plan["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
-    if len(pieces) == 1:
-        # replace(), а не rename(): на Windows rename() падает, если out уже
-        # существует (повторный прогон), на macOS/Linux ведёт себя так же.
-        pieces[0].replace(out)
-    else:
-        lst = tmp / "concat.txt"
-        lst.write_text(
-            "".join(f"file '{p.resolve().as_posix()}'\n" for p in pieces),
-            encoding="utf-8",
-        )
-        run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
-             "-i", str(lst), "-c", "copy", str(out)])
+    lst = tmp / "concat.txt"
+    lst.write_text(
+        "".join(f"file '{p.resolve().as_posix()}'\n" for p in pieces),
+        encoding="utf-8",
+    )
+    # картинка копируется, звук сжимается один раз на весь ролик
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+         "-i", str(lst), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(out)])
     dur = sum(p["end"] - p["start"] for p in plan["pieces"])
     print(f"OK {out} ({dur:.1f}s, {len(pieces)} кусков)")
 
