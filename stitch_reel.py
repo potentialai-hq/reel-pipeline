@@ -100,10 +100,12 @@ def фильтр_тела(duration, idx, стиль, смещение_x=None):
 
 def build_piece(src, piece, idx, tmp, стиль):
     start, end = piece["start"], piece["end"]
-    # длина куска кратна кадру: иначе звук и картинка расходятся на каждом стыке
+    # границы на сетке кадров исходника: звук и картинка не расходятся на стыке,
+    # а смежные куски остаются смежными (округлять длину нельзя: терялись миллисекунды речи)
     fps = кадров_в_секунду(стиль)
-    duration = max(round((end - start) * fps), 1) / fps
-    end = start + duration
+    start = round(start * fps) / fps
+    end = max(round(end * fps), round(start * fps) + 1) / fps
+    duration = end - start
     words = [{"text": w["text"], "start": w["start"] - start, "end": w["end"] - start}
              for w in piece["words"]]
     subs = build_subs_track(words, duration, idx, tmp, стиль)
