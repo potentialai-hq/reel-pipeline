@@ -35,25 +35,33 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+КАДР_КАРТИНКИ = 1 / 25  # шаг, с которым ffmpeg читает картинки из списка; короче состояние не показать
+
+
 def длительности_состояний(states, duration, blank):
     """[(картинка, длительность)] по состояниям (картинка, начало, конец).
 
     Подпись держится до начала следующей, даже если её хвост (0,15 с после фразы) или границы слов
     заходят дальше: невычтенный нахлёст копится и к концу непрерывного дубля уводит подписи на секунды.
+    Границы стоят на шаге картинок, поэтому ffmpeg их не округляет. Состояние короче шага уступает
+    место следующему: слово при этом видно в той же фразе, пропадает только его подсветка.
     """
-    lines, cursor = [], 0.0
+    шаг = lambda t: round(min(max(t, 0.0), duration) / КАДР_КАРТИНКИ)
+    states = sorted(states, key=lambda x: x[1])
+    всего = шаг(duration)
+    lines, cursor = [], 0
     for i, (png, s, e) in enumerate(states):
+        начало, конец = шаг(s), шаг(e)
         if i + 1 < len(states):
-            e = min(e, states[i + 1][1])
-        e = min(e, duration)
-        if s > cursor + 0.01:
-            lines.append((blank, s - cursor))
-            cursor = s
-        if e > cursor:
-            lines.append((png, e - cursor))
-            cursor = e
-    if cursor < duration:
-        lines.append((blank, duration - cursor))
+            конец = min(конец, шаг(states[i + 1][1]))
+        if начало > cursor:
+            lines.append((blank, (начало - cursor) * КАДР_КАРТИНКИ))
+            cursor = начало
+        if конец > cursor:
+            lines.append((png, (конец - cursor) * КАДР_КАРТИНКИ))
+            cursor = конец
+    if всего > cursor or not lines:
+        lines.append((blank, max(всего - cursor, 1) * КАДР_КАРТИНКИ))
     return lines
 
 
