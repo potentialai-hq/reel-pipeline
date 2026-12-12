@@ -68,7 +68,7 @@ def длительности_состояний(states, duration, blank):
 def build_subs_track(words, duration, idx, tmp, стиль):
     """Прозрачный subs.mov: состояния «активное слово» с точными длительностями."""
     render, параметры = отрисовщик_субтитров(стиль)
-    phrases = group_phrases(words, параметры)
+    phrases = group_phrases(sorted(words, key=lambda w: w["start"]), параметры)
     states = []  # (png, start, end) внутри куска
     for pi, phrase in enumerate(phrases):
         for wi, w in enumerate(phrase):
