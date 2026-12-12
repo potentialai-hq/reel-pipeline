@@ -35,6 +35,28 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+def длительности_состояний(states, duration, blank):
+    """[(картинка, длительность)] по состояниям (картинка, начало, конец).
+
+    Подпись держится до начала следующей, даже если её хвост (0,15 с после фразы) или границы слов
+    заходят дальше: невычтенный нахлёст копится и к концу непрерывного дубля уводит подписи на секунды.
+    """
+    lines, cursor = [], 0.0
+    for i, (png, s, e) in enumerate(states):
+        if i + 1 < len(states):
+            e = min(e, states[i + 1][1])
+        e = min(e, duration)
+        if s > cursor + 0.01:
+            lines.append((blank, s - cursor))
+            cursor = s
+        if e > cursor:
+            lines.append((png, e - cursor))
+            cursor = e
+    if cursor < duration:
+        lines.append((blank, duration - cursor))
+    return lines
+
+
 def build_subs_track(words, duration, idx, tmp, стиль):
     """Прозрачный subs.mov: состояния «активное слово» с точными длительностями."""
     render, параметры = отрисовщик_субтитров(стиль)
@@ -50,14 +72,7 @@ def build_subs_track(words, duration, idx, tmp, стиль):
     blank = tmp / "blank.png"
     Image.new("RGBA", (параметры["ширина"], параметры["высота"]), (0, 0, 0, 0)).save(blank)
 
-    lines, cursor = [], 0.0
-    for png, s, e in states:
-        if s > cursor + 0.01:
-            lines.append((blank, s - cursor))
-        lines.append((png, max(e - s, 0.04)))
-        cursor = e
-    if cursor < duration:
-        lines.append((blank, duration - cursor))
+    lines = длительности_состояний(states, duration, blank)
 
     lst = tmp / f"subs_{idx}.txt"
     txt = ""
