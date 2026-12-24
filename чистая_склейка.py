@@ -193,13 +193,33 @@ def _совместить(п: np.ndarray, к: np.ndarray, пп=None, пк=None) 
     return dx / ш, dy / ш, масштаб, остаток      # сдвиг в долях ширины
 
 
+def слить_смежные(куски: list[dict[str, Any]], звук: np.ndarray) -> list[dict[str, Any]]:
+    """Соседние куски, между которыми в записи только тишина, это одна живая речь.
+
+    Если между ними что-то звучит, значит фразу убрали нарочно: такой стык остаётся.
+    """
+    итог: list[dict[str, Any]] = []
+    for к in куски:
+        к = {**к, "words": list(к["words"])}
+        if итог and -0.3 <= к["start"] - итог[-1]["end"] <= 1.5:
+            a, b = итог[-1]["end"], к["start"]
+            тихо = b - a <= 0.05 or any(s <= a + 0.12 and e >= b - 0.12 for s, e in паузы(звук, a - 1, b + 1))
+            if тихо:
+                было = {(w["text"], round(w["start"], 2)) for w in итог[-1]["words"]}
+                итог[-1]["words"] += [w for w in к["words"] if (w["text"], round(w["start"], 2)) not in было]
+                итог[-1]["end"] = max(итог[-1]["end"], к["end"])
+                continue
+        итог.append(к)
+    return итог
+
+
 def спланировать(план: dict[str, Any], звук: np.ndarray) -> tuple[list[tuple[int, int]], list[dict], list[dict]]:
     """Отрезки исходника в номерах кадров [первый, за последним), стыки и слова во времени ролика."""
     отрезки: list[tuple[int, int]] = []
     стыки: list[dict] = []
     слова_ролика: list[dict] = []
     вышло = 0
-    for кусок in план["pieces"]:
+    for кусок in слить_смежные(план["pieces"], звук):
         нач, кон = float(кусок["start"]), float(кусок["end"])
         все = паузы(звук, нач, кон)
         слова = прижать_слова(кусок["words"], все)
