@@ -165,6 +165,10 @@ def build_piece(src, piece, idx, tmp, стиль):
 def main():
     plan = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     стиль = загрузить_стиль(sys.argv[2] if len(sys.argv) > 2 else "Фирменный стиль.md")
+    if стиль["монтаж"].get("склейка") == "чистая":
+        import чистая_склейка
+        чистая_склейка.собрать(plan, стиль)
+        return
     tmp = Path(tempfile.mkdtemp(prefix="reel_"))
     try:
         _собрать(plan, стиль, tmp)
