@@ -29,6 +29,7 @@ FPS = FPS_ЧИСЛО / FPS_ЗНАМ
 ПОСЛЕ_РЕЧИ, ДО_РЕЧИ = 0.09, 0.07               # запас тишины у речи, с
 ПАУЗА_ВНУТРИ, ПАУЗА_ЗАПЯТАЯ, ПАУЗА_ТОЧКА = 0.17, 0.22, 0.34
 МИН_ВЫРЕЗ = 0.20                               # меньше не режем: склейка не окупается
+НЕПОХОЖЕ = 21.0                                # кадры по сторонам слишком разные: паузу лучше оставить
 ПЕРЕХОД = 5                                    # кадров в переходе
 ЗАПАС_КАДРА = 1.07                             # крупность, дающая поле для выравнивания
 НАПЛЫВ = 0.04                                  # медленное дыхание крупности
@@ -235,7 +236,7 @@ def спланировать(план: dict[str, Any], звук: np.ndarray) -> 
                     цена = ост + 60 * abs(dx) + 40 * abs(dy) + 60 * abs(м - 1)
                     if выбор is None or цена < выбор["цена"]:
                         выбор = {"вых": вых, "вх": вх, "dx": dx, "dy": dy, "м": м, "остаток": ост, "цена": цена}
-            if выбор is None or выбор["вых"] <= от + ПЕРЕХОД:
+            if выбор is None or выбор["остаток"] > НЕПОХОЖЕ or выбор["вых"] <= от + ПЕРЕХОД:
                 continue
             отрезки.append((от, выбор["вых"]))
             вышло += выбор["вых"] - от
@@ -310,6 +311,21 @@ def _матрица(сдвиг, номер: int, ш: int, в: int) -> np.ndarray
     return np.float32([[к, 0, tx], [0, к, ty]])
 
 
+def _надёжно(туда: np.ndarray, обратно: np.ndarray) -> np.ndarray:
+    """Движение только там, где путь туда и обратно сходится.
+
+    У края головы открывается фон, которого в другом кадре нет: движение там выдумано,
+    и кожа размазывается по морю. В таких местах точки стоят, кадры просто сменяются.
+    """
+    import cv2
+    в, ш = туда.shape[:2]
+    сx, сy = np.meshgrid(np.arange(ш, dtype=np.float32), np.arange(в, dtype=np.float32))
+    назад = cv2.remap(обратно, сx + туда[..., 0], сy + туда[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    промах = np.linalg.norm(туда + назад, axis=2)
+    плохо = cv2.dilate((промах > 2.0).astype(np.float32), np.ones((9, 9), np.uint8))
+    return туда * (1 - cv2.GaussianBlur(плохо, (0, 0), 4))[..., None]
+
+
 def _переход(а: np.ndarray, б: np.ndarray, доля: float) -> np.ndarray:
     """Промежуточный кадр по движению точек: оба кадра идут навстречу, двоения нет."""
     import cv2
@@ -319,6 +335,7 @@ def _переход(а: np.ndarray, б: np.ndarray, доля: float) -> np.ndarr
               for z in (а, б))
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
     f, g = dis.calc(ga, gb, None), dis.calc(gb, ga, None)
+    f, g = _надёжно(f, g), _надёжно(g, f)
     f, g = (cv2.resize(cv2.GaussianBlur(z, (0, 0), 3), (ш, в)) * м for z in (f, g))
     сx, сy = np.meshgrid(np.arange(ш, dtype=np.float32), np.arange(в, dtype=np.float32))
     а2 = cv2.remap(а, сx - f[..., 0] * доля, сy - f[..., 1] * доля, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -405,7 +422,7 @@ def собрать(план: dict[str, Any], стиль: dict[str, Any], раз�
         enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{ш}x{в}",
                                 "-r", f"{FPS_ЧИСЛО}/{FPS_ЗНАМ}", "-i", "-", "-f", "f32le", "-ar", str(ЗВУК), "-ac", "2",
                                 "-i", str(tmp / "a.f32"), "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-                                "-c:v", "libx264", "-preset", "medium", "-crf", "16",
+                                "-c:v", "libx264", "-threads", "4", "-preset", "medium", "-crf", "16",
                                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                                 "-c:a", "aac", "-b:a", "256k", str(out)], stdin=subprocess.PIPE)
         последний = max(нужен)
