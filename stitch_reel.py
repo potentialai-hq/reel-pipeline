@@ -169,6 +169,8 @@ def main():
         import чистая_склейка
         чистая_склейка.собрать(plan, стиль)
         return
+    if plan.get("вырезать"):
+        raise SystemExit("вырезы слов умеет только чистая склейка: поставь в стиле «монтаж.склейка: чистая»")
     tmp = Path(tempfile.mkdtemp(prefix="reel_"))
     try:
         _собрать(plan, стиль, tmp)

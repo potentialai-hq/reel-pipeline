@@ -39,6 +39,7 @@ class Правки:
     сдвиг_позиции: float = 0.0
     музыка: float | None = None
     склейки_приняты: list[float] = field(default_factory=list)
+    вырезать: list[dict] = field(default_factory=list)  # точные вырезы внутри речи для чистой склейки
     обложка: tuple[str, str] | None = None
     название: str | None = None
     подпись: str | None = None
@@ -71,6 +72,22 @@ def _номера(с: str) -> list[int]:
     return [int(x) for x in re.findall(r"\d+", с)]
 
 
+def _вырез(строка: str) -> dict | None:
+    """«вырежи 97.10-97.47 в паузе 96.23-97.50: «И вот»», «вырежи 109.83-110.26: «наверное»», «вырежи паузу 90.40-91.02».
+
+    Секунды исходника, границы сняты по звуку. «в паузе» значит: вокруг лишнего есть воздух, шов ставится в нём."""
+    отрезок = r"(\d+(?:[.,]\d+)?)\s*-\s*(\d+(?:[.,]\d+)?)"
+    с_ = lambda x: float(x.replace(",", "."))
+    if m := re.match(rf"^вырежи\s+паузу\s+{отрезок}\s*$", строка, re.I):
+        return {"пауза": [с_(m.group(1)), с_(m.group(2))]}
+    if m := re.match(rf"^вырежи\s+{отрезок}(?:\s+в\s+паузе\s+{отрезок})?\s*(?::\s*(.*))?$", строка, re.I):
+        итог = {"с": с_(m.group(1)), "по": с_(m.group(2)), "слова": (m.group(5) or "").strip(" «»\"")}
+        if m.group(3):
+            итог["пауза"] = [с_(m.group(3)), с_(m.group(4))]
+        return итог
+    return None
+
+
 def разобрать_строку(строка: str, п: Правки) -> None:
     с = строка.lower().replace("ё", "е").strip()
     понял = False
@@ -86,6 +103,9 @@ def разобрать_строку(строка: str, п: Правки) -> None
         return
     if m := re.match(r"^вычеркнуто во фразе (\d+): слова ([\d, ]+)", с):
         п.убрать_слова_абс.setdefault(int(m.group(1)), set()).update(_номера(m.group(2)))
+        return
+    if вырез := _вырез(строка):
+        п.вырезать.append(вырез)
         return
     if m := re.match(r"^верни слова во фраз\w* ([\d, ]+)", с):
         п.вернуть_слова.update(_номера(m.group(1)))
