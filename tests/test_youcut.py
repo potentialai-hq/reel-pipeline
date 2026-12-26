@@ -337,3 +337,18 @@ def test_id_из_русского_имени(tmp_path):
     ф.write_bytes(b"x")
     id_ = кв.id_для(ф)
     assert id_ == "yc-2026-07-29-tigry-misha-pro-blizhniy"
+
+
+def test_заметка_о_стыках_только_от_этой_сборки(tmp_path):
+    import json
+    import types
+    from youcut import конвейер
+    п = types.SimpleNamespace(корень=tmp_path)
+    assert конвейер.заметка_о_стыках(п, "ролик", 0) == []
+    (tmp_path / "cut").mkdir()
+    ф = tmp_path / "cut" / "ролик_стыки.json"
+    ф.write_text(json.dumps({"было_с": 61.2, "стало_с": 47.0, "стыков": 2,
+                             "стыки": [{"на_секунде": 1}, {"на_секунде": 2, "вырезано": "эта"}]}), encoding="utf-8")
+    assert конвейер.заметка_о_стыках(п, "ролик", 0) == [
+        "чистая склейка: было 61 с, стало 47 с, стыков 2, из них по вырезам 1"]
+    assert конвейер.заметка_о_стыках(п, "ролик", ф.stat().st_mtime + 5) == []
