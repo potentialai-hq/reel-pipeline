@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -339,6 +341,35 @@ def уникальная_папка(п: Пути, дата: str, названи�
     return папка
 
 
+def услышать(готовый: Path, секунд: float) -> str:
+    """Что слышно в первых секундах готового ролика. Отдельно от остального: с продолжением модель
+    додумывает начало по смыслу и съеденного слова не показывает. Локальный движок, бесплатно."""
+    шлюз = os.environ.get("YOUCUT_TRANSCRIBE",
+                          str(Path.home() / "Develop/myos-services/transcribe/.venv/bin/myos-transcribe"))
+    with tempfile.TemporaryDirectory() as папка:
+        wav, выход = Path(папка) / "начало.wav", Path(папка) / "начало.json"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-t", f"{секунд}", "-i", str(готовый), "-ac", "1", "-ar", "16000",
+                        "-vn", str(wav)], check=True)
+        subprocess.run([str(Path(шлюз).with_name("python")), str(Path(__file__).with_name("слова_локально.py")),
+                        str(wav), str(выход), os.environ.get("YOUCUT_WHISPER_MODEL", "medium")],
+                       capture_output=True, check=True, timeout=900)
+        return " ".join(с["text"] for с in json.loads(выход.read_text(encoding="utf-8"))["segments"])
+
+
+def проверить_начало(готовый: Path, слова: list[str], слушать=None) -> list[str]:
+    """Первые слова на слух те же, что в титрах? 28.12.2026: титр «мы посеяли», а слышно «басея»."""
+    буквы = lambda т: re.sub(r"[^а-яa-z0-9]", "", т.lower().replace("ё", "е"))
+    ждём = буквы("".join(слова[:2]))
+    if not ждём:
+        return []
+    слышно = ""
+    for секунд in (2.5, 4.0):          # короткий отрывок мог оборваться на полуслове: переспросить подлиннее
+        слышно = (слушать or услышать)(готовый, секунд)
+        if difflib.SequenceMatcher(None, ждём, буквы(слышно)[:len(ждём)], autojunk=False).ratio() >= 0.8:
+            return []
+    return [f"0.00: в титрах «{' '.join(слова[:2])}», а слышно «{' '.join(слышно.split()[:4])}»"]
+
+
 def заметка_о_стыках(п: Пути, id_: str, не_раньше: float) -> list[str]:
     """Сколько стыков поставила чистая склейка в этой сборке: «склеек» выше считает только куски по плану."""
     ф = п.корень / "cut" / f"{id_}_стыки.json"
@@ -421,6 +452,15 @@ def собрать(п: Пути, id_: str, модель=ред.спросить_
     довести(тело, итог)
     факты = проверить_файл(итог)
     заметки += заметка_о_стыках(п, id_, старт)
+    try:
+        сказано = json.loads((t / f"{id_}.json").read_text(encoding="utf-8"))["segments"][0]["words"]
+        глухо = проверить_начало(итог, [w["word"].strip() for w in сказано])
+    except (OSError, KeyError, IndexError, subprocess.SubprocessError) as ошибка:
+        глухо = []
+        заметки.append(f"⚠ начало на слух не проверено: {type(ошибка).__name__}")
+    if глухо and not any(abs(с_) <= 0.3 for с_ in п_правки.склейки_приняты):
+        брак = с["брак"] = брак + глухо
+        заметки.append("⚠ начало неразборчиво, на «ждёт go» не ставлю: " + "; ".join(глухо))
     цель = выдать(п, с, итог, подпись)
     убрать_исходник_из_съёмки(п, с)
     секунд = time.time() - старт
